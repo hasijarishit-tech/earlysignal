@@ -32,7 +32,7 @@ export function ResearchPanel({ startupId, thesisId, initial }: { startupId: str
     <div className="space-y-4">
       <div className="rounded-lg border bg-card p-4">
         <Button className="w-full" disabled={!!busy} onClick={() => send("summary")}>
-          {busy === "summary" ? "Writing summary…" : summary ? "Regenerate Research Summary" : "Research Summary"}
+          {busy === "summary" ? "Writing brief…" : summary ? "Regenerate Research Brief" : "Generate Research Brief"}
         </Button>
         {summary ? (
           <div className="mt-3 max-h-[28rem] overflow-y-auto border-t pt-3">
@@ -42,7 +42,7 @@ export function ResearchPanel({ startupId, thesisId, initial }: { startupId: str
             <Markdown text={summary.content} />
           </div>
         ) : (
-          <p className="mt-2 text-xs text-muted-foreground">A concise investment-research memo built from the evidence on this page.</p>
+          <p className="mt-2 text-xs text-muted-foreground">A concise research brief with cited sources, built from the evidence on this page. A research aid, not an investment recommendation.</p>
         )}
       </div>
       <div className="rounded-lg border bg-card p-4">

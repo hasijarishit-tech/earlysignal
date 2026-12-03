@@ -1,6 +1,9 @@
 import { cn } from "@/lib/utils";
 import type { SourceRef } from "@/lib/view";
-import type { Evidence } from "@/types";
+import type { Evidence, Strength } from "@/types";
+import { STRENGTH_LABEL } from "@/config/signals";
+
+export { SIGNAL_LABELS } from "@/config/signals";
 
 export function DemoBadge() {
   return (
@@ -87,8 +90,37 @@ export function EmptyState({ title, body, children }: { title: string; body: str
   );
 }
 
-export const SIGNAL_LABELS: Record<string, string> = {
-  funding: "Funding", hiring: "Hiring", senior_hire: "Senior hire", partnership: "Partnership", product_launch: "Product launch",
-  expansion: "Expansion", customer: "Customers", revenue: "Revenue", media: "Media", founder_activity: "Founder activity",
-  regulatory: "Regulatory", risk: "Risk",
+const STRENGTH_STYLE: Record<Strength, string> = {
+  high: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  medium: "border-sky-200 bg-sky-50 text-sky-800",
+  low: "border-border bg-secondary text-muted-foreground",
 };
+
+/** High / Medium / Low evidence strength of a signal's best source. */
+export function StrengthTag({ level, prefix = "" }: { level: Strength; prefix?: string }) {
+  return (
+    <span className={cn("inline-block whitespace-nowrap rounded border px-1.5 py-px text-[11px] font-medium", STRENGTH_STYLE[level])}>
+      {prefix}{STRENGTH_LABEL[level]}
+    </span>
+  );
+}
+
+/** "Verified · High confidence" style indicator for a grounded claim. */
+export function VerifiedTag({ status, label }: { status: "verified" | "partial" | "unverified"; label: string }) {
+  const style = status === "verified" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : status === "partial" ? "border-amber-200 bg-amber-50 text-amber-800" : "border-red-200 bg-red-50 text-red-800";
+  return (
+    <span className={cn("inline-block whitespace-nowrap rounded border px-1.5 py-px text-[11px] font-medium", style)}>
+      {status === "verified" ? "✓ " : ""}{label}
+    </span>
+  );
+}
+
+/** The most prominent block on a company: why it is interesting now, based only on verified signals. */
+export function WhyNowBox({ text, basis, className }: { text: string; basis: "signals" | "insufficient"; className?: string }) {
+  return (
+    <div className={cn("rounded-md border-l-4 px-3 py-2.5", basis === "signals" ? "border-l-primary bg-accent" : "border-l-border bg-secondary", className)}>
+      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-primary">Why now?</h4>
+      <p className="mt-1 text-sm leading-relaxed">{text}</p>
+    </div>
+  );
+}

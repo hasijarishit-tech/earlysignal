@@ -10,13 +10,14 @@ import { resolveSearch } from "@/lib/search";
 
 export const metadata: Metadata = { title: "Source" };
 
-export default async function SourcePage() {
+export default async function SourcePage({ searchParams }: PageProps<"/source">) {
+  const { q } = await searchParams;
   const theses = await listTheses(await getDb());
   const runtime = resolveSearch();
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
       <PageHeader title="Start sourcing" description={runtime.mode === "demo" ? `Demo mode: searches run over fictional Indian fintech data. ${runtime.reason}` : runtime.reason} />
-      <SourceWorkspace initialText={APP.exampleThesis} />
+      <SourceWorkspace initialText={typeof q === "string" && q.trim() ? q.slice(0, 1000) : APP.exampleThesis} />
       {theses.length > 0 && (
         <section className="mt-10">
           <h2 className="mb-3 text-sm font-semibold">Recent searches</h2>

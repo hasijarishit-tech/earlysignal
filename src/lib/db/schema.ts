@@ -137,6 +137,21 @@ create table if not exists scores (
   unique (thesis_id, startup_id)
 );
 
+create table if not exists watchlist (
+  id uuid primary key default gen_random_uuid(),
+  user_id text not null references users(id) on delete cascade,
+  startup_id text not null references startups(id) on delete cascade,
+  thesis_id uuid references theses(id) on delete set null,
+  added_at timestamptz not null default now(),
+  last_checked_at timestamptz not null default now(),
+  previous jsonb not null,
+  current jsonb not null,
+  unique (user_id, startup_id)
+);
+
+alter table theses add column if not exists name text;
+alter table startup_signals add column if not exists quote text;
+
 create index if not exists idx_founders_startup on founders(startup_id);
 create index if not exists idx_sources_startup on sources(startup_id);
 create index if not exists idx_signals_startup on startup_signals(startup_id);

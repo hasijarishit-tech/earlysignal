@@ -1,7 +1,9 @@
 import { NOT_AVAILABLE } from "@/config/app";
 import { ALIGNMENT_CAPS, EVIDENCE_FACTOR, MARKET_PRIORS, MOMENTUM, SCORE_LABELS, SCORE_WEIGHTS, THRESHOLDS } from "@/config/scoring";
+import { STRENGTH_FACTOR } from "@/config/signals";
 import { daysSince, formatDate, formatUsd } from "@/lib/format";
 import type { Evidence, Highlight, Score, ScoreComponent, ScoreKey, Signal, Startup, ThesisCriteria } from "@/types";
+import { enrichSignals } from "@/lib/signals/engine";
 import { momentumScore } from "./momentum";
 import { checkThesis } from "./thesis-match";
 
@@ -67,11 +69,12 @@ function founderFit(s: Startup, c: ThesisCriteria) {
 }
 
 function traction(s: Startup) {
-  const value: Partial<Record<Signal["type"], number>> = { revenue: 7, customer: 7, partnership: 6, expansion: 3, regulatory: 3, product_launch: 3 };
+  const strengths = new Map(enrichSignals(s).map((g) => [g.id, STRENGTH_FACTOR[g.strength]]));
+  const value: Partial<Record<Signal["type"], number>> = { revenue: 7, customer: 7, partnership: 6, government: 6, expansion: 3, regulatory: 3, product_launch: 3 };
   const list = s.signals.filter((x) => x.category === "traction" && x.polarity === "positive");
   if (!list.length)
     return { ratio: 0, basis: "unknown" as Evidence, reasoning: `Traction evidence: ${NOT_AVAILABLE}`, sourceIds: [] as string[] };
-  const points = list.reduce((a, x) => a + (value[x.type] ?? 2) * EVIDENCE_FACTOR[x.evidence], 0);
+  const points = list.reduce((a, x) => a + (value[x.type] ?? 2) * EVIDENCE_FACTOR[x.evidence] * (0.5 + 0.5 * (strengths.get(x.id) ?? 0.35)), 0);
   return {
     ratio: clamp(points / 15),
     basis: (list.some((x) => x.evidence === "verified") ? "verified" : "weak") as Evidence,
@@ -133,7 +136,7 @@ export function verdictFor(total: number): string {
 
 export function scoreStartup(s: Startup, criteria: ThesisCriteria, now: Date = new Date()): Score {
   const match = checkThesis(s, criteria);
-  const mom = momentumScore(s.signals, now);
+  const mom = momentumScore(s, now);
   const confidence = confidenceScore(s);
 
   const raw: Record<ScoreKey, { ratio: number; basis: Evidence; reasoning: string; sourceIds?: string[] }> = {
@@ -152,7 +155,7 @@ export function scoreStartup(s: Startup, criteria: ThesisCriteria, now: Date = n
     momentum: {
       ratio: mom.score / 100,
       basis: mom.count ? "verified" : "unknown",
-      reasoning: mom.count ? `${mom.summary} ${mom.recent.map((x) => x.title).join("; ")}.` : mom.summary,
+      reasoning: mom.count ? `${mom.summary} ${mom.recent.map((x) => x.lead.title).join("; ")}.` : mom.summary,
       sourceIds: uniq(mom.recent.flatMap((x) => x.sourceIds)),
     },
     funding: funding(s, now),
@@ -187,7 +190,10 @@ export function scoreStartup(s: Startup, criteria: ThesisCriteria, now: Date = n
   if (cap) total = cap.value;
 
   const strength = (x: Signal) => MOMENTUM.weights[x.type] * EVIDENCE_FACTOR[x.evidence];
-  const positive: Highlight[] = [...mom.recent].sort((x, y) => strength(y) - strength(x)).map((x) => ({ text: x.title, sourceIds: x.sourceIds, date: x.date }));
+  const positive: Highlight[] = mom.recent
+    .map((c) => ({ c, v: strength(c.lead) * STRENGTH_FACTOR[c.strength] }))
+    .sort((x, y) => y.v - x.v)
+    .map(({ c }) => ({ text: c.lead.title, sourceIds: c.sourceIds, date: c.date }));
   const lead = s.founders.find((f) => f.relevantDomains.some((d) => s.subsectors.includes(d)));
   if (lead) positive.push({ text: `Founder with relevant experience (${lead.name})`, sourceIds: lead.sourceIds });
 
@@ -220,6 +226,9 @@ export function scoreStartup(s: Startup, criteria: ThesisCriteria, now: Date = n
     thesisFit: components.find((c) => c.key === "thesisFit")!.points,
     momentum: mom.score,
     momentumSignalCount: mom.count,
+    independentSignals: mom.independent,
+    independentTypes: mom.independentTypes,
+    acceleration: Math.round(mom.acceleration * 10) / 10,
     confidence,
     cap,
     components,

@@ -1,4 +1,4 @@
-export async function api<T>(url: string, method: "POST" | "PUT" | "DELETE", body?: unknown): Promise<T> {
+export async function api<T>(url: string, method: "POST" | "PUT" | "PATCH" | "DELETE", body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {

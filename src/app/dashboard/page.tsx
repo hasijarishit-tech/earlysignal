@@ -7,13 +7,20 @@ import { Button } from "@/components/ui/button";
 import { MOMENTUM, THRESHOLDS } from "@/config/scoring";
 import { daysSince, describeCriteria, formatDate } from "@/lib/format";
 import { loadPortfolio } from "@/lib/portfolio";
-import { toCard } from "@/lib/view";
+import { toCards } from "@/lib/view";
+import { ThesisSwitcher } from "@/components/app/thesis-switcher";
+import { getDb } from "@/lib/db/client";
+import { listThesisSummaries } from "@/lib/db/repo";
+import { bucketize } from "@/lib/scoring/buckets";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-export default async function Dashboard() {
-  const { thesis, items } = await loadPortfolio();
-  const cards = items.map(toCard);
+export default async function Dashboard({ searchParams }: PageProps<"/dashboard">) {
+  const { thesis: requested } = await searchParams;
+  const { thesis, items, watched } = await loadPortfolio(typeof requested === "string" ? requested : undefined);
+  const theses = await listThesisSummaries(await getDb());
+  const cards = toCards(items, watched);
+  const buckets = bucketize(cards);
   const recent = items
     .flatMap(({ startup }) => startup.signals.map((signal) => ({ signal, startup })))
     .filter(({ signal }) => signal.date && daysSince(signal.date) >= 0 && daysSince(signal.date) <= MOMENTUM.windowDays)
@@ -21,16 +28,17 @@ export default async function Dashboard() {
   const fundedIds = new Set(recent.filter((r) => r.signal.type === "funding").map((r) => r.startup.id));
   const stats: [string, number, string, string?][] = [
     ["Startups discovered", cards.length, "across all searches", "/startups"],
-    ["High thesis fit", cards.filter((c) => c.total >= THRESHOLDS.highFit).length, `score ${THRESHOLDS.highFit}+`],
-    ["Emerging opportunities", cards.filter((c) => c.momentum >= THRESHOLDS.emergingMomentum).length, `momentum ${THRESHOLDS.emergingMomentum}+`],
+    ["Strong thesis matches", buckets.top.length, `criteria largely met`],
+    ["Emerging opportunities", buckets.emerging.length, `momentum ${THRESHOLDS.emergingMomentum}+`],
     ["Recently funded", fundedIds.size, `last ${MOMENTUM.windowDays} days`],
     ["Recent signals", recent.length, `last ${MOMENTUM.windowDays} days`],
-    ["In pipeline", cards.filter((c) => c.pipelineStage).length, "saved companies", "/pipeline"],
+    ["On watchlist", cards.filter((c) => c.watched).length, "monitored companies", "/watchlist"],
   ];
 
   return (
     <main className="mx-auto max-w-7xl space-y-10 px-4 py-8 sm:px-6">
       <div>
+        <ThesisSwitcher theses={theses} active={thesis?.id ?? null} base="/dashboard" allowAll={false} />
         <PageHeader title="Dashboard" description={thesis ? `Fit scores reflect your latest search: ${describeCriteria(thesis.criteria)}` : "Run a thesis to start ranking companies."}>
           <Button asChild><Link href="/source">New search</Link></Button>
         </PageHeader>

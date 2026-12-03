@@ -68,12 +68,12 @@ describe("scoring", () => {
 
 describe("momentum", () => {
   it("counts only dated positive signals in the last 90 days", () => {
-    const signals = byName("CredFlow Labs").signals;
-    const m = momentumScore(signals, now);
+    const credflow = byName("CredFlow Labs");
+    const m = momentumScore(credflow, now);
     expect(m.count).toBe(4);
     expect(m.score).toBeGreaterThanOrEqual(70);
-    expect(momentumScore(signals, new Date("2027-06-15T00:00:00Z")).score).toBe(0);
-    expect(momentumScore(byName("LendLens").signals, now).score).toBe(0);
+    expect(momentumScore(credflow, new Date("2027-06-15T00:00:00Z")).score).toBe(0);
+    expect(momentumScore(byName("LendLens"), now).score).toBe(0);
   });
 });
 

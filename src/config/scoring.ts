@@ -47,7 +47,7 @@ export const EVIDENCE_FACTOR: Record<Evidence, number> = {
 export const MOMENTUM = {
   windowDays: 90,
   /** Larger = harder to approach 100. */
-  saturation: 50,
+  saturation: 60,
   weights: {
     funding: 28,
     partnership: 20,
@@ -58,6 +58,8 @@ export const MOMENTUM = {
     expansion: 14,
     revenue: 14,
     regulatory: 12,
+    government: 18,
+    investor: 14,
     media: 8,
     founder_activity: 5,
     risk: 0,

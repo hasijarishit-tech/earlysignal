@@ -5,7 +5,7 @@ import { DEMO_COMPANIES, type DemoCompany } from "./companies";
 const CATEGORY: Record<SignalType, SignalCategory> = {
   funding: "funding", hiring: "hiring", senior_hire: "hiring", partnership: "traction", customer: "traction",
   revenue: "traction", product_launch: "product", expansion: "growth", media: "growth", founder_activity: "growth",
-  regulatory: "product", risk: "growth",
+  regulatory: "product", government: "traction", investor: "funding", risk: "growth",
 };
 
 const SOURCE_KIND: Partial<Record<SignalType, [string, string]>> = {

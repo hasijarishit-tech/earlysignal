@@ -15,13 +15,14 @@ export type StepKey = (typeof STEPS)[number][0];
 export interface Progress {
   step: StepKey;
   message: string;
-  queries: { query: string; results: number }[];
+  queries: { query: string; category: string; label: string; results: number }[];
+  counts: { discovered: number; enriched: number; matched: number } | null;
   candidates: string[];
   enriched: { name: string; sources: number }[];
   warnings: string[];
 }
 
-export const initialProgress: Progress = { step: "parse", message: "Reading your thesis", queries: [], candidates: [], enriched: [], warnings: [] };
+export const initialProgress: Progress = { step: "parse", message: "Reading your thesis", queries: [], counts: null, candidates: [], enriched: [], warnings: [] };
 
 /** Runs sourcing and consumes the NDJSON progress stream. Resolves with the company count. */
 export function useSourcing() {
@@ -51,7 +52,8 @@ export function useSourcing() {
         setProgress((p) => {
           switch (e.type) {
             case "stage": return { ...p, step: e.stage, message: e.message };
-            case "query": return { ...p, queries: [...p.queries, { query: e.query, results: e.results }] };
+            case "query": return { ...p, queries: [...p.queries, { query: e.query, category: e.category, label: e.label, results: e.results }] };
+            case "counts": return { ...p, counts: { discovered: e.discovered, enriched: e.enriched, matched: e.matched } };
             case "candidates": return { ...p, candidates: e.names };
             case "enriched": return { ...p, enriched: [...p.enriched, { name: e.name, sources: e.sources }] };
             case "warning": return { ...p, warnings: [...p.warnings, e.message] };

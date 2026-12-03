@@ -10,6 +10,8 @@ const LINKS = [
   ["/dashboard", "Dashboard"],
   ["/startups", "Companies"],
   ["/pipeline", "Pipeline"],
+  ["/watchlist", "Watchlist"],
+  ["/theses", "Theses"],
 ] as const;
 
 export function Nav({ demo }: { demo: boolean }) {

@@ -43,7 +43,12 @@ export type SignalType =
   | "media"
   | "founder_activity"
   | "regulatory"
+  | "government"
+  | "investor"
   | "risk";
+
+/** How much weight a source deserves: official/regulatory/reputable = high, directories and weak hits = low. */
+export type Strength = "high" | "medium" | "low";
 
 export type SignalCategory = "traction" | "hiring" | "funding" | "product" | "growth";
 
@@ -61,6 +66,7 @@ export interface ThesisCriteria {
 
 export interface Thesis {
   id: string;
+  name: string | null;
   rawText: string;
   criteria: ThesisCriteria;
   parser: string;
@@ -101,6 +107,8 @@ export interface Signal {
   date: string | null;
   evidence: Evidence;
   sourceIds: string[];
+  /** Verbatim excerpt from the cited source that supports the signal (live data). */
+  quote?: string | null;
 }
 
 export interface FundingRound {
@@ -110,6 +118,8 @@ export interface FundingRound {
   investors: string[];
   evidence: Evidence;
   sourceIds: string[];
+  /** Transient: the verbatim excerpt the round was extracted from. */
+  quote?: string | null;
 }
 
 export interface Claim {
@@ -192,7 +202,12 @@ export interface Score {
   verdict: string;
   thesisFit: number;
   momentum: number;
+  /** Positive signals in the window, including repeats of the same event. */
   momentumSignalCount: number;
+  /** Distinct events after de-duplication, and the number of different signal types among them. */
+  independentSignals: number;
+  independentTypes: number;
+  acceleration: number;
   confidence: number;
   cap: { value: number; reason: string } | null;
   components: ScoreComponent[];
@@ -209,7 +224,8 @@ export interface ScoredStartup {
 
 export type SourcingEvent =
   | { type: "stage"; stage: "search" | "identify" | "enrich" | "score"; message: string }
-  | { type: "query"; query: string; results: number }
+  | { type: "query"; query: string; category: string; label: string; results: number }
+  | { type: "counts"; discovered: number; enriched: number; matched: number }
   | { type: "candidates"; names: string[] }
   | { type: "enriched"; name: string; index: number; total: number; sources: number }
   | { type: "warning"; message: string }

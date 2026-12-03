@@ -1,6 +1,7 @@
 import { LOCAL_USER_ID } from "@/config/app";
 import { scoreStartup } from "@/lib/scoring/score";
 import type { Founder, FundingRound, PipelineStage, Score, ScoredStartup, Signal, SourceDoc, Startup, Thesis, ThesisCriteria } from "@/types";
+import type { Snapshot } from "@/lib/watchlist";
 import type { Database, Queryable, Row } from "./client";
 
 const j = (v: unknown) => JSON.stringify(v);
@@ -15,6 +16,7 @@ export async function ensureUser(db: Queryable) {
 
 const toThesis = (r: Row): Thesis => ({
   id: r.id as string,
+  name: (r.name as string | null) ?? null,
   rawText: r.raw_text as string,
   criteria: r.criteria as ThesisCriteria,
   parser: r.parser as string,
@@ -55,6 +57,29 @@ export async function listTheses(db: Queryable, limit = 6) {
   return rows.map(toThesis);
 }
 
+export interface ThesisSummary extends Thesis {
+  companies: number;
+  pipeline: number;
+  watchlist: number;
+}
+
+/** Every saved thesis that has been run, with how much work sits under it. */
+export async function listThesisSummaries(db: Queryable): Promise<ThesisSummary[]> {
+  const rows = await db.query<Row>(
+    `select t.*,
+       (select count(*) from scores s where s.thesis_id = t.id)::int as companies,
+       (select count(*) from pipeline_entries p where p.thesis_id = t.id)::int as pipeline,
+       (select count(*) from watchlist w where w.thesis_id = t.id)::int as watchlist
+     from theses t where t.last_run_at is not null order by t.last_run_at desc`);
+  return rows.map((r) => ({ ...toThesis(r), companies: Number(r.companies), pipeline: Number(r.pipeline), watchlist: Number(r.watchlist) }));
+}
+
+export async function renameThesis(db: Queryable, id: string, name: string | null) {
+  if (!isUuid(id)) return null;
+  const [r] = await db.query<Row>("update theses set name = $2 where id = $1 returning *", [id, name?.trim() || null]);
+  return r ? toThesis(r) : null;
+}
+
 /* ---------- startups ---------- */
 
 export async function upsertStartup(db: Database, s: Startup) {
@@ -93,9 +118,9 @@ export async function upsertStartup(db: Database, s: Startup) {
       );
     for (const g of s.signals)
       await tx.query(
-        `insert into startup_signals (id,startup_id,category,type,polarity,title,detail,signal_date,evidence,source_ids)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)`,
-        [g.id, s.id, g.category, g.type, g.polarity, g.title, g.detail, g.date, g.evidence, j(g.sourceIds)],
+        `insert into startup_signals (id,startup_id,category,type,polarity,title,detail,signal_date,evidence,source_ids,quote)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11)`,
+        [g.id, s.id, g.category, g.type, g.polarity, g.title, g.detail, g.date, g.evidence, j(g.sourceIds), g.quote ?? null],
       );
     for (const r of s.fundingRounds)
       await tx.query(
@@ -175,7 +200,7 @@ export async function getStartups(db: Queryable, ids?: string[]): Promise<Startu
       }) as SourceDoc),
       signals: si(id).map((g) => ({
         id: g.id, category: g.category, type: g.type, polarity: g.polarity, title: g.title, detail: g.detail,
-        date: day(g.day), evidence: g.evidence, sourceIds: g.source_ids,
+        date: day(g.day), evidence: g.evidence, sourceIds: g.source_ids, quote: g.quote ?? null,
       }) as Signal),
       fundingRounds: ro(id).map((x) => ({
         round: x.round, amountUsd: x.amount_usd == null ? null : Number(x.amount_usd), date: day(x.day),
@@ -289,4 +314,51 @@ export async function listNotes(db: Queryable, startupId: string) {
   const rows = await db.query<Row>(
     "select * from research_notes where user_id = $1 and startup_id = $2 order by created_at desc", [LOCAL_USER_ID, startupId]);
   return rows.map(toNote);
+}
+
+/* ---------- watchlist ---------- */
+
+export interface WatchEntry {
+  id: string;
+  startupId: string;
+  thesisId: string | null;
+  addedAt: string;
+  lastCheckedAt: string;
+  previous: Snapshot;
+  current: Snapshot;
+}
+
+const toWatch = (r: Row): WatchEntry => ({
+  id: r.id as string, startupId: r.startup_id as string, thesisId: r.thesis_id as string | null, addedAt: iso(r.added_at)!,
+  lastCheckedAt: iso(r.last_checked_at)!, previous: r.previous as Snapshot, current: r.current as Snapshot,
+});
+
+export async function addToWatchlist(db: Queryable, startupId: string, thesisId: string | null, snapshot: Snapshot) {
+  await db.query(
+    `insert into watchlist (user_id, startup_id, thesis_id, previous, current) values ($1,$2,$3,$4::jsonb,$4::jsonb)
+     on conflict (user_id, startup_id) do nothing`,
+    [LOCAL_USER_ID, startupId, thesisId, j(snapshot)],
+  );
+}
+
+export async function removeFromWatchlist(db: Queryable, startupId: string) {
+  await db.query("delete from watchlist where user_id = $1 and startup_id = $2", [LOCAL_USER_ID, startupId]);
+}
+
+/** Moves the current snapshot to "previous" so the next comparison shows what changed since this check. */
+export async function recordCheck(db: Queryable, startupId: string, snapshot: Snapshot) {
+  await db.query(
+    "update watchlist set previous = current, current = $3::jsonb, last_checked_at = now() where user_id = $1 and startup_id = $2",
+    [LOCAL_USER_ID, startupId, j(snapshot)],
+  );
+}
+
+export async function listWatchlist(db: Queryable): Promise<WatchEntry[]> {
+  const rows = await db.query<Row>("select * from watchlist where user_id = $1 order by added_at desc", [LOCAL_USER_ID]);
+  return rows.map(toWatch);
+}
+
+export async function getWatchedIds(db: Queryable) {
+  const rows = await db.query<Row>("select startup_id from watchlist where user_id = $1", [LOCAL_USER_ID]);
+  return new Set(rows.map((r) => r.startup_id as string));
 }

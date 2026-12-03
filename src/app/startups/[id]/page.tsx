@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Bar, Cite, DemoBadge, Dot, EvidenceTag, ScoreBadge, SIGNAL_LABELS } from "@/components/app/bits";
+import { Bar, Cite, DemoBadge, Dot, EvidenceTag, ScoreBadge, SIGNAL_LABELS, StrengthTag, VerifiedTag, WhyNowBox } from "@/components/app/bits";
+import { WatchButton } from "@/components/app/watch-button";
+import { diligenceQuestions } from "@/lib/insights/diligence";
+import { whyNow } from "@/lib/insights/why-now";
+import { sourceStrength, verifySignal, domainOf } from "@/lib/signals/source-quality";
+import { THRESHOLDS } from "@/config/scoring";
 import { ResearchPanel } from "@/components/app/research-panel";
 import { SaveButton } from "@/components/app/save-button";
 import { NOT_AVAILABLE } from "@/config/app";
 import { getDb } from "@/lib/db/client";
-import { getPipelineMap, getStartup, getThesis, latestThesis, listNotes } from "@/lib/db/repo";
+import { getPipelineMap, getStartup, getThesis, getWatchedIds, latestThesis, listNotes } from "@/lib/db/repo";
 import { describeCriteria, formatDate, formatUsd } from "@/lib/format";
 import { momentumScore } from "@/lib/scoring/momentum";
 import { checkThesis } from "@/lib/scoring/thesis-match";
@@ -22,7 +27,7 @@ export async function generateMetadata({ params }: PageProps<"/startups/[id]">):
 const SECTIONS = [
   ["overview", "Company overview"], ["founders", "Founders"], ["product", "Product"], ["market", "Market"], ["model", "Business model"],
   ["funding", "Funding history"], ["investors", "Investors"], ["traction", "Traction"], ["hiring", "Hiring signals"],
-  ["emerging", "Emerging signals"], ["fit", "Thesis fit"], ["rationale", "AI investment rationale"], ["risks", "Risks / questions"], ["sources", "Sources"],
+  ["emerging", "Emerging signals"], ["fit", "Thesis fit"], ["rationale", "Rationale"], ["risks", "Risks"], ["diligence", "Diligence questions"], ["sources", "Sources"],
 ] as const;
 type SectionId = (typeof SECTIONS)[number][0];
 
@@ -76,6 +81,43 @@ function Signals({ list, sources }: { list: Signal[]; sources: SourceRef[] }) {
   );
 }
 
+function SignalTable({ s, analysis, sources }: { s: Startup; analysis: ReturnType<typeof momentumScore>["analysis"]; sources: SourceRef[] }) {
+  const negatives = analysis.all.filter((g) => g.polarity === "negative");
+  if (!analysis.clusters.length && !negatives.length) return <Missing />;
+  const rows = [
+    ...[...analysis.clusters].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "")).map((c) => ({ g: c.lead, c, key: c.key })),
+    ...negatives.map((g) => ({ g, c: null, key: g.id })),
+  ];
+  return (
+    <ul className="divide-y rounded-md border">
+      {rows.map(({ g, c, key }) => {
+        const v = verifySignal(g, s.sources, s.website, s.companyName);
+        const src = s.sources.find((d) => d.id === g.sourceIds[0]);
+        return (
+          <li key={key} className="p-3 text-sm">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="w-24 shrink-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{SIGNAL_LABELS[g.type]}</span>
+              <span className="min-w-0 flex-1 basis-56 font-medium">
+                {g.polarity === "negative" && <span className="mr-1 text-red-700">Risk:</span>}{g.title}<Cite ids={c?.sourceIds ?? g.sourceIds} sources={sources} />
+              </span>
+              <time className="text-xs tabular-nums text-muted-foreground">{formatDate(g.date)}</time>
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-0 sm:pl-[6.75rem]">
+              <StrengthTag level={g.strength} prefix="Evidence: " />
+              <StrengthTag level={g.confidence} prefix="Confidence: " />
+              <StrengthTag level={g.impact} prefix="Impact: " />
+              <VerifiedTag status={v.status} label={v.label} />
+              {src && <span className="text-xs text-muted-foreground">{v.domain}</span>}
+              {c && c.members.length > 1 && <span className="text-xs text-muted-foreground">{c.members.length} reports · counted once</span>}
+            </div>
+            {(g.quote ?? g.detail) && <p className="mt-1.5 text-xs italic text-muted-foreground sm:pl-[6.75rem]">“{g.quote ?? g.detail}”</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 const STATUS_LABEL = { match: "Match", partial: "Partial", mismatch: "Mismatch", unknown: "Unknown", unspecified: "Not specified" } as const;
 
 export default async function StartupPage({ params, searchParams }: PageProps<"/startups/[id]">) {
@@ -88,7 +130,11 @@ export default async function StartupPage({ params, searchParams }: PageProps<"/
   const score = thesis ? scoreStartup(s, thesis.criteria) : null;
   const match = thesis ? checkThesis(s, thesis.criteria) : null;
   const sources = toSourceRefs(s.sources);
-  const momentum = momentumScore(s.signals);
+  const momentum = momentumScore(s);
+  const watched = (await getWatchedIds(db)).has(id);
+  const strongFit = !!score && !score.cap && score.thesisFit / score.components.find((c) => c.key === "thesisFit")!.max >= 0.8;
+  const why = whyNow(s, { strongFit });
+  const questions = diligenceQuestions(s, score);
   const notes = await listNotes(db, id);
   const stage = (await getPipelineMap(db)).get(id) ?? null;
   const by = (...c: Signal["category"][]) => s.signals.filter((x) => c.includes(x.category));
@@ -107,7 +153,10 @@ export default async function StartupPage({ params, searchParams }: PageProps<"/
           <p className="text-sm text-muted-foreground">
             {[s.headquarters, s.geography].filter(Boolean).join(", ") || "Location unverified"} · {s.fundingStage === "Unknown" ? "Stage unknown" : s.fundingStage} · {s.foundedYear ? `Founded ${s.foundedYear}` : "Founding year unknown"}
           </p>
-          <div className="mt-3"><SaveButton startupId={s.id} thesisId={thesis?.id ?? null} initial={stage} /></div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <SaveButton startupId={s.id} thesisId={thesis?.id ?? null} initial={stage} />
+            <WatchButton startupId={s.id} thesisId={thesis?.id ?? null} initial={watched} />
+          </div>
         </div>
         {score && (
           <div className="flex flex-wrap gap-8">
@@ -117,6 +166,14 @@ export default async function StartupPage({ params, searchParams }: PageProps<"/
           </div>
         )}
       </header>
+
+      <WhyNowBox text={why.text} basis={why.basis} className="mt-5" />
+      {score && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">{score.momentumSignalCount} signals detected</span> · {score.independentTypes} independent signal types · {score.independentSignals} independent events · {score.verdict}
+          {score.momentum >= THRESHOLDS.emergingMomentum ? " · Emerging opportunity" : ""}. Not an investment recommendation.
+        </p>
+      )}
 
       <nav aria-label="Sections" className="no-scrollbar flex gap-4 overflow-x-auto py-3 text-sm text-muted-foreground">
         {SECTIONS.map(([k, label]) => <a key={k} href={`#${k}`} className="whitespace-nowrap hover:text-foreground">{label}</a>)}
@@ -208,8 +265,9 @@ export default async function StartupPage({ params, searchParams }: PageProps<"/
           <Section id="traction"><Signals list={by("traction")} sources={sources} /></Section>
           <Section id="hiring"><Signals list={by("hiring")} sources={sources} /></Section>
           <Section id="emerging">
-            <p className="mb-4 text-sm"><span className="font-semibold text-primary">Momentum Score: {momentum.score}</span> <span className="text-muted-foreground">· {momentum.summary}</span></p>
-            <Signals list={[...momentum.recent, ...s.signals.filter((x) => x.polarity === "negative")]} sources={sources} />
+            <p className="mb-1 text-sm"><span className="font-semibold text-primary">Momentum Score: {momentum.score}</span> <span className="text-muted-foreground">· {momentum.summary}</span></p>
+            <p className="mb-4 text-xs text-muted-foreground">Repeated reports of one event count once. Weighted by signal type, recency, evidence strength and diversity; acceleration {momentum.acceleration >= 0 ? "+" : ""}{Math.round(momentum.acceleration * 10) / 10}.</p>
+            <SignalTable s={s} analysis={momentum.analysis} sources={sources} />
           </Section>
           <Section id="fit">
             {score && match && thesis ? (
@@ -256,6 +314,17 @@ export default async function StartupPage({ params, searchParams }: PageProps<"/
               ))}
             </ul>
           </Section>
+          <Section id="diligence">
+            <p className="mb-3 text-sm text-muted-foreground">Generated from what is missing or risky on this page. EarlySignal does not know these answers; an investor needs to find them out.</p>
+            <ol className="space-y-3 text-sm">
+              {questions.map((q, i) => (
+                <li key={q.question} className="flex gap-3">
+                  <span className="w-5 shrink-0 tabular-nums text-muted-foreground">{i + 1}.</span>
+                  <span>{q.question}<span className="block text-xs text-muted-foreground">Why: {q.reason}</span></span>
+                </li>
+              ))}
+            </ol>
+          </Section>
           <Section id="sources">
             <ol className="space-y-2 text-sm">
               {sources.map((src, i) => (
@@ -263,7 +332,10 @@ export default async function StartupPage({ params, searchParams }: PageProps<"/
                   <span className="w-6 shrink-0 tabular-nums text-muted-foreground">[{i + 1}]</span>
                   <span>
                     <a href={src.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{src.title}</a>
-                    <span className="block text-xs text-muted-foreground">{src.publisher} · {src.publishedAt ? formatDate(src.publishedAt) : "Undated"}</span>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      {src.url.startsWith("/") ? src.publisher : domainOf(src.url) || src.publisher} · {src.publishedAt ? formatDate(src.publishedAt) : "Undated"}
+                      <StrengthTag level={sourceStrength(s.sources[i], s.website)} prefix="Source: " />
+                    </span>
                   </span>
                 </li>
               ))}
